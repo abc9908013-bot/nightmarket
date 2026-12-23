@@ -1,0 +1,1898 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>夜市撈金魚 - 像素風 2D 小遊戲</title>
+
+    <!-- 載入像素風格字體 (支援繁體中文與復古數字) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
+
+    <!-- 載入雙框架核心：Phaser 3 (主迴圈/場景/物理/輸入) 與 PixiJS v7 (高效能粒子/發光特效層) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/3.60.0/phaser.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.3.2/pixi.min.js"></script>
+    <!-- 載入 Tone.js 產生復古 8-bit 合成音效 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        /* =========================================================
+           全局像素風格與夜市氛圍樣式
+           ========================================================= */
+        :root {
+            --bg-night: #140f21;
+            --bg-stall: #231936;
+            --lantern-red: #e63946;
+            --lantern-gold: #ffb703;
+            --wood-dark: #4a2511;
+            --wood-mid: #7f4421;
+            --wood-light: #b86b35;
+            --pixel-white: #fff8e7;
+            --pixel-cyan: #5ec8e5;
+            --pixel-green: #52b788;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-night);
+            background-image:
+                radial-gradient(circle at 20% 15%, rgba(230, 57, 70, 0.16) 0%, transparent 40%),
+                radial-gradient(circle at 80% 15%, rgba(255, 183, 3, 0.14) 0%, transparent 40%),
+                linear-gradient(180deg, #140f21 0%, #1d1430 100%);
+            color: var(--pixel-white);
+            font-family: 'DotGothic16', 'Microsoft JhengHei', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* 遊戲外框容器 */
+        .arcade-wrapper {
+            width: 100%;
+            max-width: 840px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        /* 夜市招牌標題列 */
+        .stall-header {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: linear-gradient(180deg, #351c3d 0%, #24132b 100%);
+            border: 4px solid var(--lantern-gold);
+            box-shadow: 0 6px 0 #120917, 0 0 18px rgba(255, 183, 3, 0.25);
+            border-radius: 10px;
+            padding: 8px 16px;
+        }
+
+        .title-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .lantern-icon {
+            width: 32px;
+            height: 36px;
+            animation: sway 2.6s ease-in-out infinite;
+            transform-origin: top center;
+            flex-shrink: 0;
+        }
+
+        @keyframes sway {
+            0%, 100% { transform: rotate(-6deg); }
+            50% { transform: rotate(6deg); }
+        }
+
+        .game-title {
+            font-size: clamp(1.15rem, 3.5vw, 1.75rem);
+            color: var(--lantern-gold);
+            text-shadow: 3px 3px 0 #7a1c24;
+            letter-spacing: 2px;
+        }
+
+        .badge-dual {
+            font-size: 0.72rem;
+            background: rgba(94, 200, 229, 0.15);
+            border: 2px solid var(--pixel-cyan);
+            color: var(--pixel-cyan);
+            padding: 3px 8px;
+            border-radius: 6px;
+            white-space: nowrap;
+        }
+
+        /* 頂部狀態列 (HUD) */
+        .hud-bar {
+            width: 100%;
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            background: #1b132b;
+            border: 3px solid #4e3b6e;
+            border-radius: 10px;
+            padding: 8px 12px;
+            box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.5);
+        }
+
+        .hud-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+
+        .hud-label {
+            font-size: 0.75rem;
+            color: #b7a8d6;
+            margin-bottom: 2px;
+        }
+
+        .hud-value {
+            font-family: 'Press Start 2P', 'DotGothic16', monospace;
+            font-size: clamp(0.8rem, 2.2vw, 1.05rem);
+            color: var(--pixel-white);
+        }
+
+        .hud-value.gold { color: var(--lantern-gold); }
+        .hud-value.cyan { color: var(--pixel-cyan); }
+
+        /* 紙網耐久度條 */
+        .durability-wrap {
+            width: 100%;
+            max-width: 130px;
+            height: 14px;
+            background: #100b1a;
+            border: 2px solid #fff8e7;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 2px;
+        }
+
+        .durability-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #52b788, #95d5b2);
+            transition: width 0.12s ease-out, background 0.2s;
+        }
+
+        /* 遊戲主舞台：Phaser + PixiJS 雙層疊加容器 */
+        .stage-frame {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            max-width: 800px;
+            background: var(--wood-dark);
+            border: 6px solid var(--wood-light);
+            outline: 4px solid #2b1408;
+            border-radius: 12px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), inset 0 0 20px rgba(0, 0, 0, 0.7);
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        /* Phaser 畫布層 (底層：遊戲邏輯與精靈) */
+        #phaser-layer {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #phaser-layer canvas {
+            width: 100% !important;
+            height: 100% !important;
+            display: block;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+
+        /* PixiJS 畫布層 (頂層：粒子、水波、發光濾鏡，不阻擋滑鼠觸控) */
+        #pixi-vfx-layer {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        #pixi-vfx-layer canvas {
+            width: 100% !important;
+            height: 100% !important;
+            display: block;
+            image-rendering: pixelated;
+        }
+
+        /* 暫停遮罩介面 */
+        .pause-overlay {
+            position: absolute;
+            inset: 0;
+            z-index: 10;
+            background: rgba(15, 10, 26, 0.82);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            backdrop-filter: blur(2px);
+        }
+
+        .pause-overlay.active {
+            display: flex;
+        }
+
+        .pause-title {
+            font-size: 2rem;
+            color: var(--lantern-gold);
+            text-shadow: 3px 3px 0 #7a1c24;
+            letter-spacing: 4px;
+        }
+
+        /* 底部控制按鈕列 (置於畫布之外) */
+        .controls-bar {
+            width: 100%;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 6px 0;
+        }
+
+        .pixel-btn {
+            font-family: 'DotGothic16', sans-serif;
+            font-size: 1rem;
+            color: #fff8e7;
+            background: linear-gradient(180deg, #e63946 0%, #b51d29 100%);
+            border: 3px solid #ffd166;
+            border-radius: 10px;
+            padding: 10px 20px;
+            cursor: pointer;
+            box-shadow: 0 5px 0 #661018, 0 6px 14px rgba(0, 0, 0, 0.4);
+            transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 44px;
+        }
+
+        .pixel-btn:hover {
+            filter: brightness(1.1);
+        }
+
+        .pixel-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 #661018;
+        }
+
+        .pixel-btn.secondary {
+            background: linear-gradient(180deg, #3b5998 0%, #243b6b 100%);
+            border-color: #90e0ef;
+            box-shadow: 0 5px 0 #142240, 0 6px 14px rgba(0, 0, 0, 0.4);
+        }
+
+        .pixel-btn.secondary:active {
+            box-shadow: 0 1px 0 #142240;
+        }
+
+        .pixel-btn.green {
+            background: linear-gradient(180deg, #40916c 0%, #2d6a4f 100%);
+            border-color: #b7e4c7;
+            box-shadow: 0 5px 0 #1b4332, 0 6px 14px rgba(0, 0, 0, 0.4);
+        }
+
+        .pixel-btn.green:active {
+            box-shadow: 0 1px 0 #1b4332;
+        }
+
+        /* 操作提示列 */
+        .tips-footer {
+            width: 100%;
+            text-align: center;
+            font-size: 0.85rem;
+            color: #c7bce0;
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px dashed rgba(255, 183, 3, 0.35);
+            border-radius: 8px;
+            padding: 8px 12px;
+            line-height: 1.5;
+        }
+
+        .tips-footer strong {
+            color: var(--lantern-gold);
+        }
+
+        /* 手機響應式調整 */
+        @media (max-width: 600px) {
+            .hud-bar {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 6px;
+                padding: 6px 8px;
+            }
+            .badge-dual {
+                display: none;
+            }
+            .pixel-btn {
+                padding: 8px 14px;
+                font-size: 0.92rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="arcade-wrapper">
+        <!-- 夜市招牌標題列 -->
+        <header class="stall-header">
+            <div class="title-group">
+                <!-- 內嵌 SVG 像素紅燈籠 -->
+                <svg class="lantern-icon" viewBox="0 0 16 18" shape-rendering="crispEdges">
+                    <rect x="7" y="0" width="2" height="2" fill="#ffb703"/>
+                    <rect x="5" y="2" width="6" height="2" fill="#4a2511"/>
+                    <rect x="3" y="4" width="10" height="8" fill="#e63946"/>
+                    <rect x="5" y="4" width="6" height="8" fill="#ff595e"/>
+                    <rect x="7" y="5" width="2" height="6" fill="#ffb703"/>
+                    <rect x="5" y="12" width="6" height="2" fill="#4a2511"/>
+                    <rect x="7" y="14" width="2" height="4" fill="#ffb703"/>
+                </svg>
+                <h1 class="game-title">夜市撈金魚</h1>
+            </div>
+            <span class="badge-dual">Phaser 3 + PixiJS 雙框架</span>
+        </header>
+
+        <!-- 即時狀態資訊列 (HUD) -->
+        <section class="hud-bar" aria-label="遊戲狀態">
+            <div class="hud-item">
+                <span class="hud-label">分數 / 關卡</span>
+                <span class="hud-value gold" id="hud-score">0 <small style="font-size:0.65em;color:#90e0ef;">LV.1</small></span>
+            </div>
+            <div class="hud-item">
+                <span class="hud-label">最高紀錄</span>
+                <span class="hud-value cyan" id="hud-highscore">0</span>
+            </div>
+            <div class="hud-item">
+                <span class="hud-label">剩餘紙網</span>
+                <span class="hud-value" id="hud-nets">⭕⭕⭕</span>
+            </div>
+            <div class="hud-item">
+                <span class="hud-label">紙網耐久度</span>
+                <div class="durability-wrap">
+                    <div class="durability-fill" id="hud-durability"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 遊戲雙框架主舞台 -->
+        <main class="stage-frame" id="stage-frame">
+            <!-- 底層：Phaser 3 遊戲核心 -->
+            <div id="phaser-layer"></div>
+            <!-- 頂層：PixiJS 高效能粒子與發光特效 -->
+            <div id="pixi-vfx-layer"></div>
+
+            <!-- 暫停覆蓋層 -->
+            <div class="pause-overlay" id="pause-overlay">
+                <div class="pause-title">遊戲暫停</div>
+                <div style="display:flex; gap:12px;">
+                    <button class="pixel-btn green" id="btn-resume">▶ 繼續撈魚</button>
+                    <button class="pixel-btn" id="btn-pause-restart">↻ 重新開始</button>
+                </div>
+            </div>
+        </main>
+
+        <!-- 外部控制按鈕列 -->
+        <div class="controls-bar">
+            <button class="pixel-btn secondary" id="btn-pause">⏸ 暫停 (P)</button>
+            <button class="pixel-btn" id="btn-restart">↻ 重新開始</button>
+            <button class="pixel-btn green" id="btn-sound">🔊 音效：開</button>
+        </div>
+
+        <!-- 跨裝置操作說明 -->
+        <footer class="tips-footer">
+            <strong>操作方式：</strong>
+            滑鼠 / 手指移動瞄準，<strong>按住</strong>將紙網浸入水中，移到金魚下方後<strong>放開</strong>即可撈起！
+            （鍵盤支援 <strong>WASD / 方向鍵</strong> 移動、<strong>空白鍵</strong> 浸水撈起）<br>
+            ⚠️ 水中移動太快會加速紙網破損，小心別撈到<strong>氣噗噗河豚</strong>喔！
+        </footer>
+    </div>
+
+    <script>
+    /**
+     * =========================================================================
+     * 《夜市撈金魚》像素風 2D 小遊戲
+     * 架構設計：遵循雙框架模組化 OOP 設計
+     *  1. GAME_CONFIG      - 遊戲全局參數與魚種數值表 (方便擴充與調校)
+     *  2. SoundManager     - 8-bit 復古音效合成模組 (Tone.js)
+     *  3. PixelArtFactory  - 像素精靈圖陣列產生器 (零外部圖片依賴)
+     *  4. PixiVFXLayer     - PixiJS 獨立視覺特效層 (水波、水花、發光、碎紙)
+     *  5. FishEntity       - 金魚物件導向類別 (AI 游動、受驚逃竄、動畫)
+     *  6. Phaser 場景群    - BootScene -> MenuScene -> GameScene -> GameOverScene
+     * =========================================================================
+     */
+
+    /* =========================================================================
+       1. 遊戲設定參數 (集中管理，易於調整難度與擴充魚種)
+       ========================================================================= */
+    const GAME_CONFIG = {
+        WIDTH: 800,
+        HEIGHT: 600,
+        POND_BOUNDS: { left: 56, right: 744, top: 68, bottom: 536 },
+        MAX_NETS: 3,               // 初始紙網數量 (生命值)
+        NET_RADIUS: 42,            // 紙網撈取判定半徑
+        SUBMERGE_BASE_COST: 4,     // 每次撈起的基本濕水損耗
+        FAST_MOVE_THRESHOLD: 340,  // 水中移動過快觸發額外損耗的速度門檻 (px/s)
+        FAST_MOVE_DRAIN: 26,       // 水中移動過快的每秒耐久消耗
+        LEVEL_UP_SCORE: 800,       // 每獲得幾分提升一個關卡等級
+        STORAGE_KEY: 'night_market_goldfish_highscore_v1',
+
+        // 魚種資料設定表 (可自由新增或調整分數與權重)
+        FISH_TYPES: [
+            {
+                id: 'red',
+                name: '小紅金魚',
+                score: 100,
+                weight: 12,
+                speedMin: 65,
+                speedMax: 115,
+                scale: 3.0,
+                spawnWeight: 48,
+                isHazard: false,
+                glowColor: null
+            },
+            {
+                id: 'calico',
+                name: '花斑蘭壽',
+                score: 200,
+                weight: 18,
+                speedMin: 55,
+                speedMax: 95,
+                scale: 3.3,
+                spawnWeight: 24,
+                isHazard: false,
+                glowColor: null
+            },
+            {
+                id: 'black',
+                name: '墨龍睛',
+                score: 300,
+                weight: 16,
+                speedMin: 110,
+                speedMax: 165,
+                scale: 3.0,
+                spawnWeight: 14,
+                isHazard: false,
+                glowColor: 0x9d4edd
+            },
+            {
+                id: 'gold',
+                name: '黃金鯉魚',
+                score: 500,
+                weight: 26,
+                speedMin: 120,
+                speedMax: 180,
+                scale: 3.5,
+                spawnWeight: 7,
+                isHazard: false,
+                glowColor: 0xffd166
+            },
+            {
+                id: 'puffer',
+                name: '氣噗噗河豚',
+                score: 0,
+                weight: 55,
+                speedMin: 45,
+                speedMax: 80,
+                scale: 3.2,
+                spawnWeight: 7,
+                isHazard: true,
+                glowColor: 0x80ed99
+            }
+        ]
+    };
+
+    /* =========================================================================
+       2. 8-bit 音效管理模組 (使用 Tone.js 合成復古音效)
+       ========================================================================= */
+    class SoundManager {
+        constructor() {
+            this.enabled = true;
+            this.initialized = false;
+            this.synth = null;
+            this.noise = null;
+        }
+
+        // 在使用者首次互動時啟動音訊環境
+        async init() {
+            if (this.initialized) return;
+            try {
+                if (typeof Tone !== 'undefined') {
+                    await Tone.start();
+                    this.synth = new Tone.PolySynth(Tone.Synth, {
+                        oscillator: { type: 'square' },
+                        envelope: { attack: 0.01, decay: 0.12, sustain: 0.05, release: 0.1 }
+                    }).toDestination();
+                    this.synth.volume.value = -12;
+
+                    this.noise = new Tone.NoiseSynth({
+                        noise: { type: 'white' },
+                        envelope: { attack: 0.005, decay: 0.14, sustain: 0 }
+                    }).toDestination();
+                    this.noise.volume.value = -16;
+                    this.initialized = true;
+                }
+            } catch (err) {
+                console.warn('音效初始化略過:', err);
+            }
+        }
+
+        toggle() {
+            this.enabled = !this.enabled;
+            return this.enabled;
+        }
+
+        // 紙網浸水音效
+        playDip() {
+            if (!this.enabled || !this.initialized) return;
+            try {
+                this.synth.triggerAttackRelease('C4', '32n');
+                this.noise.triggerAttackRelease('32n');
+            } catch (e) {}
+        }
+
+        // 撈起空網水花音效
+        playLiftEmpty() {
+            if (!this.enabled || !this.initialized) return;
+            try {
+                this.synth.triggerAttackRelease('E4', '32n');
+            } catch (e) {}
+        }
+
+        // 成功撈到金魚音效 (依連擊提高音階)
+        playCatch(combo = 1, isRare = false) {
+            if (!this.enabled || !this.initialized) return;
+            try {
+                const now = Tone.now();
+                const notes = isRare
+                    ? ['C5', 'E5', 'G5', 'C6']
+                    : (combo > 1 ? ['E5', 'G5', 'B5'] : ['C5', 'G5']);
+                notes.forEach((note, idx) => {
+                    this.synth.triggerAttackRelease(note, '16n', now + idx * 0.06);
+                });
+            } catch (e) {}
+        }
+
+        // 紙網破裂或撈到河豚音效
+        playBreak() {
+            if (!this.enabled || !this.initialized) return;
+            try {
+                const now = Tone.now();
+                this.noise.triggerAttackRelease('8n', now);
+                this.synth.triggerAttackRelease('A3', '16n', now);
+                this.synth.triggerAttackRelease('E3', '16n', now + 0.07);
+                this.synth.triggerAttackRelease('C3', '8n', now + 0.14);
+            } catch (e) {}
+        }
+
+        // 升級音效
+        playLevelUp() {
+            if (!this.enabled || !this.initialized) return;
+            try {
+                const now = Tone.now();
+                ['C5', 'D5', 'E5', 'G5', 'C6'].forEach((n, i) => {
+                    this.synth.triggerAttackRelease(n, '16n', now + i * 0.065);
+                });
+            } catch (e) {}
+        }
+
+        // 遊戲結束音效
+        playGameOver() {
+            if (!this.enabled || !this.initialized) return;
+            try {
+                const now = Tone.now();
+                ['G4', 'F4', 'E4', 'D4', 'C4'].forEach((n, i) => {
+                    this.synth.triggerAttackRelease(n, '8n', now + i * 0.12);
+                });
+            } catch (e) {}
+        }
+
+        // 按鈕點擊音效
+        playClick() {
+            if (!this.enabled || !this.initialized) return;
+            try {
+                this.synth.triggerAttackRelease('G5', '32n');
+            } catch (e) {}
+        }
+    }
+
+    const soundManager = new SoundManager();
+
+    /* =========================================================================
+       3. 像素精靈圖產生器 (將點陣字串轉為 Phaser Canvas 貼圖)
+       ========================================================================= */
+    class PixelArtFactory {
+        /**
+         * 將字元點陣轉換為 Phaser 貼圖
+         * @param {Phaser.Scene} scene - 目前場景
+         * @param {string} key - 貼圖名稱
+         * @param {string[]} matrix - 像素字元陣列
+         * @param {Object} palette - 字元對應色碼表
+         */
+        static createTexture(scene, key, matrix, palette) {
+            if (scene.textures.exists(key)) return;
+            const height = matrix.length;
+            const width = matrix[0].length;
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+
+            for (let y = 0; y < height; y++) {
+                const row = matrix[y];
+                for (let x = 0; x < width; x++) {
+                    const ch = row[x];
+                    if (ch !== '.' && palette[ch]) {
+                        ctx.fillStyle = palette[ch];
+                        ctx.fillRect(x, y, 1, 1);
+                    }
+                }
+            }
+            scene.textures.addCanvas(key, canvas);
+        }
+
+        // 生成所有遊戲所需的像素角色與道具
+        static generateAll(scene) {
+            // 金魚標準外型 (面向右邊，雙幀擺尾動畫)
+            const fishFrame1 = [
+                '......oooo......',
+                '....ooBBBBoo....',
+                '..ooBBBBBBBBoo..',
+                'ooT.oBBBBBWWBo..',
+                'oTTToBBBBBWKBo..',
+                'oTTToBBBBBBBBoo.',
+                'ooT.oBBBBBBBBo..',
+                '..ooBBBBBBBBoo..',
+                '....ooBBBBoo....',
+                '......oooo......'
+            ];
+
+            const fishFrame2 = [
+                '......oooo......',
+                '....ooBBBBoo....',
+                '.oooBBBBBBBBoo..',
+                'oTT.oBBBBBWWBo..',
+                '.oTToBBBBBWKBo..',
+                '.oTToBBBBBBBBoo.',
+                '..o.oBBBBBBBBo..',
+                '..ooBBBBBBBBoo..',
+                '....ooBBBBoo....',
+                '......oooo......'
+            ];
+
+            // 氣噗噗河豚外型
+            const pufferFrame1 = [
+                '....s..ss..s....',
+                '...oYYYYYYYo....',
+                '..oYYYYYYYYYo...',
+                'soYYYYYYYWKYYos.',
+                '.oYYYYYYYWWYYYo.',
+                'soYYYYYYYYYYYos.',
+                '..oYYYYYYYYYo...',
+                '...oWWWWWWWo....',
+                '....s..ss..s....'
+            ];
+
+            const pufferFrame2 = [
+                '...s...ss...s...',
+                '..ooYYYYYYYoo...',
+                '.oYYYYYYYYYYYo..',
+                'soYYYYYYYWKYYos.',
+                '.oYYYYYYYWWYYYo.',
+                'soYYYYYYYYYYYos.',
+                '.oYYYYYYYYYYYo..',
+                '..ooWWWWWWWoo...',
+                '...s...ss...s...'
+            ];
+
+            // 註冊各魚種貼圖
+            this.createTexture(scene, 'fish_red_0', fishFrame1, { o: '#590d22', B: '#ff4d6d', T: '#ff8fa3', W: '#ffffff', K: '#111111' });
+            this.createTexture(scene, 'fish_red_1', fishFrame2, { o: '#590d22', B: '#ff4d6d', T: '#ff8fa3', W: '#ffffff', K: '#111111' });
+
+            this.createTexture(scene, 'fish_calico_0', fishFrame1, { o: '#3c1642', B: '#f8f9fa', T: '#ff7b00', W: '#ffe5d9', K: '#111111' });
+            this.createTexture(scene, 'fish_calico_1', fishFrame2, { o: '#3c1642', B: '#ff9e00', T: '#ffffff', W: '#ffe5d9', K: '#111111' });
+
+            this.createTexture(scene, 'fish_black_0', fishFrame1, { o: '#0b090a', B: '#2b2d42', T: '#5e60ce', W: '#ffd166', K: '#000000' });
+            this.createTexture(scene, 'fish_black_1', fishFrame2, { o: '#0b090a', B: '#2b2d42', T: '#7400b8', W: '#ffd166', K: '#000000' });
+
+            this.createTexture(scene, 'fish_gold_0', fishFrame1, { o: '#7f4f24', B: '#ffd166', T: '#fff3b0', W: '#ffffff', K: '#111111' });
+            this.createTexture(scene, 'fish_gold_1', fishFrame2, { o: '#7f4f24', B: '#ffb703', T: '#fff3b0', W: '#ffffff', K: '#111111' });
+
+            this.createTexture(scene, 'fish_puffer_0', pufferFrame1, { o: '#1b4332', Y: '#74c69d', W: '#d8f3dc', s: '#ffd166', K: '#111111' });
+            this.createTexture(scene, 'fish_puffer_1', pufferFrame2, { o: '#1b4332', Y: '#52b788', W: '#d8f3dc', s: '#ff4d6d', K: '#111111' });
+
+            // 繪製三種狀態的像素紙網 (完好 / 浸濕裂痕 / 破損)
+            this.createNetTexture(scene, 'net_intact', 'intact');
+            this.createNetTexture(scene, 'net_damaged', 'damaged');
+            this.createNetTexture(scene, 'net_broken', 'broken');
+        }
+
+        static createNetTexture(scene, key, state) {
+            if (scene.textures.exists(key)) return;
+            const size = 96;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size + 36; // 加上手把長度
+            const ctx = canvas.getContext('2d');
+            const cx = size / 2;
+            const cy = size / 2;
+            const r = 40;
+
+            // 繪製像素化圓形紙面
+            for (let y = 0; y < size; y += 3) {
+                for (let x = 0; x < size; x += 3) {
+                    const dx = x - cx;
+                    const dy = y - cy;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist <= r - 4) {
+                        if (state === 'intact') {
+                            ctx.fillStyle = 'rgba(255, 250, 240, 0.72)';
+                            ctx.fillRect(x, y, 3, 3);
+                        } else if (state === 'damaged') {
+                            // 出現水漬與小破洞
+                            const hole = Math.abs(dx - 8) < 7 && Math.abs(dy + 4) < 7;
+                            if (!hole) {
+                                ctx.fillStyle = (x + y) % 6 === 0
+                                    ? 'rgba(173, 232, 244, 0.65)'
+                                    : 'rgba(255, 245, 230, 0.52)';
+                                ctx.fillRect(x, y, 3, 3);
+                            }
+                        } else if (state === 'broken') {
+                            // 邊緣殘留碎紙片
+                            if (dist > r - 11 && ((x * 7 + y * 13) % 5 === 0)) {
+                                ctx.fillStyle = 'rgba(255, 250, 240, 0.6)';
+                                ctx.fillRect(x, y, 3, 3);
+                            }
+                        }
+                    } else if (dist <= r + 2) {
+                        // 紅色塑膠網框
+                        ctx.fillStyle = dist > r - 1 ? '#9d0208' : '#e63946';
+                        ctx.fillRect(x, y, 3, 3);
+                    }
+                }
+            }
+
+            // 繪製像素手把 (向下延伸)
+            ctx.fillStyle = '#9d0208';
+            ctx.fillRect(cx - 7, cy + r - 2, 14, 38);
+            ctx.fillStyle = '#e63946';
+            ctx.fillRect(cx - 4, cy + r - 2, 8, 35);
+            ctx.fillStyle = '#ff758f';
+            ctx.fillRect(cx - 4, cy + r + 2, 3, 28);
+
+            scene.textures.addCanvas(key, canvas);
+        }
+    }
+
+    /* =========================================================================
+       4. PixiJS 獨立視覺特效層 (水波、水花粒子、發光靈氣、浮動字卡)
+       ========================================================================= */
+    class PixiVFXLayer {
+        constructor(containerId) {
+            this.container = document.getElementById(containerId);
+            this.app = null;
+            this.ripples = [];
+            this.particles = [];
+            this.floatingTexts = [];
+            this.fireflies = [];
+            this.paused = false;
+            this.init();
+        }
+
+        init() {
+            try {
+                if (typeof PIXI === 'undefined') return;
+                // 建立透明背景的 PixiJS 畫布，座標與 Phaser 800x600 完全一致
+                this.app = new PIXI.Application({
+                    width: GAME_CONFIG.WIDTH,
+                    height: GAME_CONFIG.HEIGHT,
+                    backgroundAlpha: 0,
+                    antialias: false,
+                    resolution: 1
+                });
+                this.container.innerHTML = '';
+                this.container.appendChild(this.app.view);
+
+                this.rippleLayer = new PIXI.Container();
+                this.particleLayer = new PIXI.Container();
+                this.glowLayer = new PIXI.Container();
+                this.textLayer = new PIXI.Container();
+
+                this.app.stage.addChild(this.rippleLayer);
+                this.app.stage.addChild(this.particleLayer);
+                this.app.stage.addChild(this.glowLayer);
+                this.app.stage.addChild(this.textLayer);
+
+                // 建立夜市溫暖螢火/微光氛圍粒子
+                this.initAmbientGlow();
+
+                // 綁定 PixiJS 高效能主迴圈
+                this.app.ticker.add((delta) => this.update(delta));
+            } catch (err) {
+                console.warn('PixiJS 特效層初始化失敗:', err);
+            }
+        }
+
+        initAmbientGlow() {
+            for (let i = 0; i < 18; i++) {
+                const g = new PIXI.Graphics();
+                const color = i % 2 === 0 ? 0xffd166 : 0x90e0ef;
+                g.beginFill(color, 0.55);
+                g.drawRect(-3, -3, 6, 6);
+                g.endFill();
+                g.blendMode = PIXI.BLEND_MODES.ADD;
+                g.x = Math.random() * GAME_CONFIG.WIDTH;
+                g.y = Math.random() * GAME_CONFIG.HEIGHT;
+                g.vx = (Math.random() - 0.5) * 0.45;
+                g.vy = -0.25 - Math.random() * 0.4;
+                g.phase = Math.random() * Math.PI * 2;
+                this.glowLayer.addChild(g);
+                this.fireflies.push(g);
+            }
+        }
+
+        setPaused(isPaused) {
+            this.paused = isPaused;
+        }
+
+        // 產生像素水波紋
+        spawnRipple(x, y, maxRadius = 56, color = 0xa8e6ff) {
+            if (!this.app) return;
+            const g = new PIXI.Graphics();
+            g.x = x;
+            g.y = y;
+            this.rippleLayer.addChild(g);
+            this.ripples.push({
+                graphics: g,
+                radius: 8,
+                maxRadius,
+                color,
+                alpha: 0.85,
+                speed: 1.8
+            });
+        }
+
+        // 產生像素水花 / 爆發粒子
+        spawnSplash(x, y, count = 14, colors = [0xffffff, 0x90e0ef, 0x48cae4], spread = 4.2) {
+            if (!this.app) return;
+            for (let i = 0; i < count; i++) {
+                const g = new PIXI.Graphics();
+                const size = 4 + Math.floor(Math.random() * 5);
+                const color = colors[Math.floor(Math.random() * colors.length)];
+                g.beginFill(color);
+                g.drawRect(-size / 2, -size / 2, size, size);
+                g.endFill();
+                g.x = x;
+                g.y = y;
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 1.2 + Math.random() * spread;
+                this.particleLayer.addChild(g);
+                this.particles.push({
+                    graphics: g,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 1.5,
+                    gravity: 0.14,
+                    life: 1.0,
+                    decay: 0.024 + Math.random() * 0.02
+                });
+            }
+        }
+
+        // 產生黃金發光星芒特效 (撈到稀有魚或升級時)
+        spawnGoldenBurst(x, y) {
+            this.spawnSplash(x, y, 26, [0xffd166, 0xfff3b0, 0xff9f1c, 0xffffff], 6.0);
+            this.spawnRipple(x, y, 90, 0xffd166);
+        }
+
+        // 產生紙網破損碎紙片特效
+        spawnPaperTear(x, y) {
+            this.spawnSplash(x, y, 22, [0xfff8e7, 0xffe5ec, 0xe63946, 0x90e0ef], 5.2);
+            this.spawnRipple(x, y, 75, 0xff4d6d);
+        }
+
+        // 產生浮動得分文字
+        spawnFloatingText(x, y, message, color = '#ffd166', fontSize = 22) {
+            if (!this.app) return;
+            const style = new PIXI.TextStyle({
+                fontFamily: 'DotGothic16, Microsoft JhengHei, sans-serif',
+                fontSize: fontSize,
+                fontWeight: 'bold',
+                fill: color,
+                stroke: '#1b1126',
+                strokeThickness: 5
+            });
+            const txt = new PIXI.Text(message, style);
+            txt.anchor.set(0.5);
+            txt.x = x;
+            txt.y = y;
+            this.textLayer.addChild(txt);
+            this.floatingTexts.push({
+                text: txt,
+                vy: -1.4,
+                life: 1.0,
+                decay: 0.018
+            });
+        }
+
+        // 清除暫時特效 (重新開始時呼叫)
+        clearEffects() {
+            if (!this.app) return;
+            this.ripples.forEach(r => r.graphics.destroy());
+            this.particles.forEach(p => p.graphics.destroy());
+            this.floatingTexts.forEach(t => t.text.destroy());
+            this.ripples = [];
+            this.particles = [];
+            this.floatingTexts = [];
+        }
+
+        update(delta) {
+            if (this.paused) return;
+
+            // 更新夜市微光
+            for (const f of this.fireflies) {
+                f.x += f.vx * delta;
+                f.y += f.vy * delta;
+                f.phase += 0.05 * delta;
+                f.alpha = 0.25 + Math.sin(f.phase) * 0.25;
+                if (f.y < -10) f.y = GAME_CONFIG.HEIGHT + 10;
+                if (f.x < -10) f.x = GAME_CONFIG.WIDTH + 10;
+                if (f.x > GAME_CONFIG.WIDTH + 10) f.x = -10;
+            }
+
+            // 更新水波紋
+            for (let i = this.ripples.length - 1; i >= 0; i--) {
+                const r = this.ripples[i];
+                r.radius += r.speed * delta;
+                r.alpha -= 0.025 * delta;
+                r.graphics.clear();
+                if (r.alpha <= 0 || r.radius >= r.maxRadius) {
+                    r.graphics.destroy();
+                    this.ripples.splice(i, 1);
+                } else {
+                    r.graphics.lineStyle(3, r.color, r.alpha);
+                    r.graphics.drawCircle(0, 0, Math.round(r.radius));
+                }
+            }
+
+            // 更新水花與粒子
+            for (let i = this.particles.length - 1; i >= 0; i--) {
+                const p = this.particles[i];
+                p.graphics.x += p.vx * delta;
+                p.graphics.y += p.vy * delta;
+                p.vy += p.gravity * delta;
+                p.life -= p.decay * delta;
+                p.graphics.alpha = Math.max(0, p.life);
+                if (p.life <= 0) {
+                    p.graphics.destroy();
+                    this.particles.splice(i, 1);
+                }
+            }
+
+            // 更新浮動分數文字
+            for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+                const ft = this.floatingTexts[i];
+                ft.text.y += ft.vy * delta;
+                ft.life -= ft.decay * delta;
+                ft.text.alpha = Math.max(0, ft.life);
+                if (ft.life <= 0) {
+                    ft.text.destroy();
+                    this.floatingTexts.splice(i, 1);
+                }
+            }
+        }
+    }
+
+    let pixiVFX = null;
+
+    /* =========================================================================
+       5. 魚類物件導向類別 (FishEntity)
+       ========================================================================= */
+    class FishEntity {
+        constructor(scene, typeConfig, level) {
+            this.scene = scene;
+            this.config = typeConfig;
+            this.caught = false;
+
+            const bounds = GAME_CONFIG.POND_BOUNDS;
+            const x = Phaser.Math.Between(bounds.left + 40, bounds.right - 40);
+            const y = Phaser.Math.Between(bounds.top + 40, bounds.bottom - 40);
+
+            // 建立魚影 (增加水深立體感)
+            this.shadow = scene.add.ellipse(x + 6, y + 14, 34, 16, 0x092433, 0.42);
+            this.shadow.setDepth(2);
+
+            // 若有發光設定 (黃金鯉魚/墨龍睛/河豚) 加入光暈
+            this.aura = null;
+            if (typeConfig.glowColor) {
+                this.aura = scene.add.circle(x, y, 26, typeConfig.glowColor, 0.22);
+                this.aura.setDepth(2);
+            }
+
+            // 建立金魚像素精靈
+            this.sprite = scene.add.sprite(x, y, `fish_${typeConfig.id}_0`);
+            this.sprite.setScale(typeConfig.scale);
+            this.sprite.setDepth(4);
+            this.sprite.play(`swim_${typeConfig.id}`);
+
+            // 依關卡等級微調速度
+            const levelMult = 1 + (level - 1) * 0.12;
+            this.baseSpeed = Phaser.Math.Between(typeConfig.speedMin, typeConfig.speedMax) * levelMult;
+            this.currentSpeed = this.baseSpeed;
+            this.angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+            this.turnTimer = Phaser.Math.Between(900, 2600);
+            this.scaredTimer = 0;
+        }
+
+        // 當紙網在水中移動過快時，嚇跑附近的魚
+        scareFrom(netX, netY) {
+            if (this.caught || this.scaredTimer > 0) return;
+            const dist = Phaser.Math.Distance.Between(this.sprite.x, this.sprite.y, netX, netY);
+            if (dist < 115) {
+                this.angle = Phaser.Math.Angle.Between(netX, netY, this.sprite.x, this.sprite.y);
+                this.currentSpeed = this.baseSpeed * 2.1;
+                this.scaredTimer = 550;
+                if (pixiVFX) pixiVFX.spawnRipple(this.sprite.x, this.sprite.y, 28, 0xffffff);
+            }
+        }
+
+        update(delta) {
+            if (this.caught) return;
+
+            const dt = delta / 1000;
+            this.turnTimer -= delta;
+
+            if (this.scaredTimer > 0) {
+                this.scaredTimer -= delta;
+                if (this.scaredTimer <= 0) {
+                    this.currentSpeed = this.baseSpeed;
+                }
+            } else if (this.turnTimer <= 0) {
+                // 隨機平滑轉向
+                this.angle += Phaser.Math.FloatBetween(-1.1, 1.1);
+                this.turnTimer = Phaser.Math.Between(800, 2400);
+            }
+
+            // 計算位移
+            let nx = this.sprite.x + Math.cos(this.angle) * this.currentSpeed * dt;
+            let ny = this.sprite.y + Math.sin(this.angle) * this.currentSpeed * dt;
+
+            // 水池邊界反彈偵測
+            const b = GAME_CONFIG.POND_BOUNDS;
+            const pad = 28;
+            if (nx < b.left + pad) {
+                nx = b.left + pad;
+                this.angle = Math.PI - this.angle;
+            } else if (nx > b.right - pad) {
+                nx = b.right - pad;
+                this.angle = Math.PI - this.angle;
+            }
+            if (ny < b.top + pad) {
+                ny = b.top + pad;
+                this.angle = -this.angle;
+            } else if (ny > b.bottom - pad) {
+                ny = b.bottom - pad;
+                this.angle = -this.angle;
+            }
+
+            this.sprite.x = nx;
+            this.sprite.y = ny;
+            this.sprite.rotation = this.angle;
+
+            // 更新陰影與光暈位置
+            this.shadow.x = nx + 6;
+            this.shadow.y = ny + 14;
+            this.shadow.rotation = this.angle;
+
+            if (this.aura) {
+                this.aura.x = nx;
+                this.aura.y = ny;
+                this.aura.scale = 0.92 + Math.sin(this.scene.time.now * 0.008) * 0.14;
+            }
+        }
+
+        // 被撈起時的飛入水桶動畫
+        playCatchAnimation(onComplete) {
+            this.caught = true;
+            if (this.shadow) this.shadow.destroy();
+            if (this.aura) this.aura.destroy();
+
+            this.sprite.setDepth(13); // 撈起飛向水桶時顯示在紙網上方
+
+            this.scene.tweens.add({
+                targets: this.sprite,
+                x: GAME_CONFIG.WIDTH - 64,
+                y: 52,
+                scale: 0.8,
+                angle: 360,
+                duration: 520,
+                ease: 'Back.easeIn',
+                onComplete: () => {
+                    this.sprite.destroy();
+                    if (onComplete) onComplete();
+                }
+            });
+        }
+
+        destroy() {
+            if (this.shadow) this.shadow.destroy();
+            if (this.aura) this.aura.destroy();
+            if (this.sprite) this.sprite.destroy();
+        }
+    }
+
+    /* =========================================================================
+       6. HUD 狀態列管理與夜市水池繪製輔助函式
+       ========================================================================= */
+    const HUD = {
+        getHighScore() {
+            try {
+                return parseInt(localStorage.getItem(GAME_CONFIG.STORAGE_KEY) || '0', 10) || 0;
+            } catch (e) {
+                return 0;
+            }
+        },
+        saveHighScore(score) {
+            const best = Math.max(score, this.getHighScore());
+            try {
+                localStorage.setItem(GAME_CONFIG.STORAGE_KEY, String(best));
+            } catch (e) {}
+            const el = document.getElementById('hud-highscore');
+            if (el) el.textContent = best;
+            return best;
+        },
+        update(score, level, netsLeft, durability) {
+            const scoreEl = document.getElementById('hud-score');
+            const highEl = document.getElementById('hud-highscore');
+            const netsEl = document.getElementById('hud-nets');
+            const durEl = document.getElementById('hud-durability');
+
+            if (scoreEl) {
+                scoreEl.innerHTML = `${score} <small style="font-size:0.65em;color:#90e0ef;">LV.${level}</small>`;
+            }
+            if (highEl) {
+                highEl.textContent = Math.max(score, this.getHighScore());
+            }
+            if (netsEl) {
+                const intact = Math.max(0, netsLeft);
+                const broken = Math.max(0, GAME_CONFIG.MAX_NETS - intact);
+                netsEl.textContent = '⭕'.repeat(intact) + '❌'.repeat(broken);
+            }
+            if (durEl) {
+                const pct = Math.max(0, Math.min(100, durability));
+                durEl.style.width = `${pct}%`;
+                if (pct > 50) {
+                    durEl.style.background = 'linear-gradient(90deg, #52b788, #95d5b2)';
+                } else if (pct > 25) {
+                    durEl.style.background = 'linear-gradient(90deg, #f4a261, #ffd166)';
+                } else {
+                    durEl.style.background = 'linear-gradient(90deg, #d62828, #ff4d6d)';
+                }
+            }
+        }
+    };
+
+    // 繪製像素風夜市撈金魚水池背景與木質池框
+    function drawNightMarketPond(scene) {
+        const g = scene.add.graphics().setDepth(0);
+
+        // 水池底色與像素磁磚格線
+        g.fillStyle(0x165e7a, 1);
+        g.fillRect(0, 0, GAME_CONFIG.WIDTH, GAME_CONFIG.HEIGHT);
+
+        g.lineStyle(2, 0x1d7596, 0.45);
+        for (let x = 40; x < GAME_CONFIG.WIDTH; x += 40) {
+            g.lineBetween(x, 40, x, GAME_CONFIG.HEIGHT - 40);
+        }
+        for (let y = 40; y < GAME_CONFIG.HEIGHT; y += 40) {
+            g.lineBetween(40, y, GAME_CONFIG.WIDTH - 40, y);
+        }
+
+        // 水底卵石裝飾
+        const pebbles = [
+            { x: 140, y: 180, r: 14, c: 0x124e66 },
+            { x: 620, y: 430, r: 18, c: 0x124e66 },
+            { x: 280, y: 470, r: 12, c: 0x0f4155 },
+            { x: 540, y: 150, r: 15, c: 0x0f4155 },
+            { x: 400, y: 310, r: 20, c: 0x124e66 }
+        ];
+        pebbles.forEach(p => {
+            g.fillStyle(p.c, 0.7);
+            g.fillCircle(p.x, p.y, p.r);
+        });
+
+        // 夜市木質池邊外框
+        const b = GAME_CONFIG.POND_BOUNDS;
+        g.fillStyle(0x5c2c16, 1);
+        g.fillRect(0, 0, GAME_CONFIG.WIDTH, b.top - 16);
+        g.fillRect(0, b.bottom + 16, GAME_CONFIG.WIDTH, GAME_CONFIG.HEIGHT - (b.bottom + 16));
+        g.fillRect(0, 0, b.left - 16, GAME_CONFIG.HEIGHT);
+        g.fillRect(b.right + 16, 0, GAME_CONFIG.WIDTH - (b.right + 16), GAME_CONFIG.HEIGHT);
+
+        // 內框高光與水邊陰影
+        g.lineStyle(6, 0x8d4a26, 1);
+        g.strokeRect(b.left - 16, b.top - 16, (b.right - b.left) + 32, (b.bottom - b.top) + 32);
+
+        g.lineStyle(4, 0x0d3b4c, 0.65);
+        g.strokeRect(b.left - 11, b.top - 11, (b.right - b.left) + 22, (b.bottom - b.top) + 22);
+
+        // 右上角塑膠水盆 (撈到的魚飛向這裡)
+        const bucket = scene.add.graphics().setDepth(1);
+        bucket.fillStyle(0xe63946, 1);
+        bucket.fillCircle(GAME_CONFIG.WIDTH - 64, 52, 34);
+        bucket.fillStyle(0x90e0ef, 0.85);
+        bucket.fillCircle(GAME_CONFIG.WIDTH - 64, 52, 26);
+        bucket.lineStyle(3, 0xffd166, 1);
+        bucket.strokeCircle(GAME_CONFIG.WIDTH - 64, 52, 34);
+    }
+
+    /* =========================================================================
+       7. Phaser 場景生命週期：Boot -> Menu -> Game -> GameOver
+       ========================================================================= */
+
+    // --- 7.1 BootScene：生成像素貼圖與游動動畫 ---
+    class BootScene extends Phaser.Scene {
+        constructor() {
+            super({ key: 'BootScene' });
+        }
+
+        create() {
+            PixelArtFactory.generateAll(this);
+
+            // 為每種魚建立雙幀擺尾動畫
+            GAME_CONFIG.FISH_TYPES.forEach(type => {
+                const animKey = `swim_${type.id}`;
+                if (!this.anims.exists(animKey)) {
+                    this.anims.create({
+                        key: animKey,
+                        frames: [
+                            { key: `fish_${type.id}_0` },
+                            { key: `fish_${type.id}_1` }
+                        ],
+                        frameRate: type.id === 'puffer' ? 4 : 6,
+                        repeat: -1
+                    });
+                }
+            });
+
+            HUD.update(0, 1, GAME_CONFIG.MAX_NETS, 100);
+            this.scene.start('MenuScene');
+        }
+    }
+
+    // --- 7.2 MenuScene：開始畫面與魚種圖鑑 ---
+    class MenuScene extends Phaser.Scene {
+        constructor() {
+            super({ key: 'MenuScene' });
+        }
+
+        create() {
+            drawNightMarketPond(this);
+
+            // 背景裝飾游動金魚
+            this.demoFishes = [];
+            for (let i = 0; i < 7; i++) {
+                const type = GAME_CONFIG.FISH_TYPES[i % 4];
+                this.demoFishes.push(new FishEntity(this, type, 1));
+            }
+
+            // 中央夜市招牌面板
+            const panel = this.add.rectangle(400, 300, 560, 410, 0x181029, 0.90).setDepth(20);
+            panel.setStrokeStyle(5, 0xffb703);
+
+            this.add.text(400, 150, '🏮 夜市撈金魚 🏮', {
+                fontFamily: 'DotGothic16, Microsoft JhengHei',
+                fontSize: '46px',
+                color: '#ffb703',
+                stroke: '#7a1c24',
+                strokeThickness: 7
+            }).setOrigin(0.5).setDepth(21);
+
+            this.add.text(400, 212, '按住浸水移動至魚下方，放開即可撈起！', {
+                fontFamily: 'DotGothic16, Microsoft JhengHei',
+                fontSize: '20px',
+                color: '#90e0ef'
+            }).setOrigin(0.5).setDepth(21);
+
+            // 魚種分數簡介
+            const legendY = 290;
+            const legendItems = [
+                { key: 'fish_red_0', label: '100分', x: 190 },
+                { key: 'fish_calico_0', label: '200分', x: 295 },
+                { key: 'fish_black_0', label: '300分', x: 400 },
+                { key: 'fish_gold_0', label: '500分', x: 505 },
+                { key: 'fish_puffer_0', label: '破網!', x: 610 }
+            ];
+            legendItems.forEach(item => {
+                this.add.sprite(item.x, legendY - 12, item.key).setScale(2.6).setDepth(21);
+                this.add.text(item.x, legendY + 26, item.label, {
+                    fontFamily: 'DotGothic16, Microsoft JhengHei',
+                    fontSize: '16px',
+                    color: item.label === '破網!' ? '#ff4d6d' : '#fff8e7'
+                }).setOrigin(0.5).setDepth(21);
+            });
+
+            // 開始遊戲按鈕
+            const startBtn = this.add.rectangle(400, 415, 250, 64, 0xe63946)
+                .setStrokeStyle(4, 0xffd166)
+                .setDepth(21)
+                .setInteractive({ useHandCursor: true });
+
+            this.add.text(400, 415, '▶ 開始撈金魚', {
+                fontFamily: 'DotGothic16, Microsoft JhengHei',
+                fontSize: '28px',
+                color: '#fff8e7'
+            }).setOrigin(0.5).setDepth(22);
+
+            startBtn.on('pointerover', () => startBtn.setFillStyle(0xff4d6d));
+            startBtn.on('pointerout', () => startBtn.setFillStyle(0xe63946));
+            startBtn.on('pointerdown', async () => {
+                await soundManager.init();
+                soundManager.playClick();
+                if (pixiVFX) pixiVFX.clearEffects();
+                this.scene.start('GameScene');
+            });
+        }
+
+        update(time, delta) {
+            this.demoFishes.forEach(f => f.update(delta));
+        }
+    }
+
+    // --- 7.3 GameScene：核心遊玩場景 ---
+    class GameScene extends Phaser.Scene {
+        constructor() {
+            super({ key: 'GameScene' });
+        }
+
+        create() {
+            drawNightMarketPond(this);
+
+            // 初始化遊戲狀態
+            this.score = 0;
+            this.level = 1;
+            this.netsLeft = GAME_CONFIG.MAX_NETS;
+            this.durability = 100;
+            this.combo = 0;
+            this.totalCaught = 0;
+            this.isSubmerged = false;
+            this.isNetBrokenAnim = false;
+            this.isGameOver = false;
+            this.rippleCooldown = 0;
+
+            this.netPos = { x: GAME_CONFIG.WIDTH / 2, y: GAME_CONFIG.HEIGHT / 2 };
+            this.prevNetPos = { x: this.netPos.x, y: this.netPos.y };
+
+            // 建立魚群
+            this.fishes = [];
+            this.targetFishCount = 12;
+            for (let i = 0; i < this.targetFishCount; i++) {
+                this.spawnFish();
+            }
+
+            // 建立紙網陰影與精靈
+            this.netShadow = this.add.ellipse(this.netPos.x + 10, this.netPos.y + 18, 76, 76, 0x07212e, 0.35);
+            this.netShadow.setDepth(11);
+
+            this.netSprite = this.add.sprite(this.netPos.x, this.netPos.y, 'net_intact');
+            this.netSprite.setOrigin(0.5, 48 / 132);
+            this.netSprite.setDepth(12);
+
+            // 隨身小型耐久度條 (跟隨紙網上方)
+            this.miniBarBg = this.add.rectangle(this.netPos.x, this.netPos.y - 54, 58, 8, 0x100b1a, 0.85)
+                .setStrokeStyle(1, 0xfff8e7)
+                .setDepth(14);
+            this.miniBarFill = this.add.rectangle(this.netPos.x, this.netPos.y - 54, 54, 4, 0x52b788)
+                .setDepth(15);
+
+            // 設定滑鼠 / 觸控輸入事件
+            this.input.on('pointermove', (pointer) => {
+                this.netPos.x = pointer.x;
+                this.netPos.y = pointer.y;
+            });
+
+            this.input.on('pointerdown', async (pointer) => {
+                await soundManager.init();
+                this.netPos.x = pointer.x;
+                this.netPos.y = pointer.y;
+                if (!this.isGameOver && !this.isNetBrokenAnim && !this.isSubmerged) {
+                    this.startSubmerge();
+                }
+            });
+
+            this.input.on('pointerup', () => {
+                if (!this.isGameOver && !this.isNetBrokenAnim && this.isSubmerged) {
+                    this.performScoop();
+                }
+            });
+
+            this.input.on('pointerupoutside', () => {
+                if (!this.isGameOver && !this.isNetBrokenAnim && this.isSubmerged) {
+                    this.performScoop();
+                }
+            });
+
+            // 設定鍵盤輸入事件 (方向鍵 + WASD + 空白鍵)
+            this.cursors = this.input.keyboard.createCursorKeys();
+            this.wasd = this.input.keyboard.addKeys('W,A,S,D');
+
+            this.input.keyboard.on('keydown-SPACE', async () => {
+                await soundManager.init();
+                if (!this.isGameOver && !this.isNetBrokenAnim && !this.isSubmerged) {
+                    this.startSubmerge();
+                }
+            });
+
+            this.input.keyboard.on('keyup-SPACE', () => {
+                if (!this.isGameOver && !this.isNetBrokenAnim && this.isSubmerged) {
+                    this.performScoop();
+                }
+            });
+
+            HUD.update(this.score, this.level, this.netsLeft, this.durability);
+        }
+
+        // 依權重隨機挑選魚種並生成
+        spawnFish() {
+            const totalWeight = GAME_CONFIG.FISH_TYPES.reduce((sum, t) => sum + t.spawnWeight, 0);
+            let roll = Math.random() * totalWeight;
+            let chosen = GAME_CONFIG.FISH_TYPES[0];
+            for (const type of GAME_CONFIG.FISH_TYPES) {
+                roll -= type.spawnWeight;
+                if (roll <= 0) {
+                    chosen = type;
+                    break;
+                }
+            }
+            const fish = new FishEntity(this, chosen, this.level);
+            this.fishes.push(fish);
+        }
+
+        // 紙網浸入水中
+        startSubmerge() {
+            this.isSubmerged = true;
+            this.netSprite.setDepth(3);      // 浸水時移至魚群下方 (魚深度為 4)，讓魚在紙網上方游動
+            this.netSprite.setAlpha(0.88);
+            this.netSprite.setScale(0.92);
+            this.netSprite.setTint(0xa8e6ff);
+            this.netShadow.setVisible(false);
+            soundManager.playDip();
+            if (pixiVFX) pixiVFX.spawnRipple(this.netPos.x, this.netPos.y, 52, 0x90e0ef);
+        }
+
+        // 放開並撈起紙網：執行碰撞判定與計分
+        performScoop() {
+            this.isSubmerged = false;
+            this.netSprite.setDepth(12);     // 撈起時回到水面上層
+            this.netSprite.setAlpha(1);
+            this.netSprite.setScale(1.08);
+            this.netSprite.clearTint();
+            this.netShadow.setVisible(true);
+
+            this.tweens.add({
+                targets: this.netSprite,
+                scale: 1,
+                duration: 140,
+                ease: 'Back.easeOut'
+            });
+
+            if (pixiVFX) {
+                pixiVFX.spawnSplash(this.netPos.x, this.netPos.y, 12);
+                pixiVFX.spawnRipple(this.netPos.x, this.netPos.y, 62, 0xffffff);
+            }
+
+            // 偵測位於紙網圓心判定範圍內的魚
+            const caughtFishes = [];
+            for (const fish of this.fishes) {
+                if (fish.caught) continue;
+                const dist = Phaser.Math.Distance.Between(
+                    this.netPos.x, this.netPos.y,
+                    fish.sprite.x, fish.sprite.y
+                );
+                if (dist <= GAME_CONFIG.NET_RADIUS + 10) {
+                    caughtFishes.push(fish);
+                }
+            }
+
+            if (caughtFishes.length === 0) {
+                // 空網：扣除基本浸水損耗並重置連擊
+                this.combo = 0;
+                soundManager.playLiftEmpty();
+                this.applyDurabilityDamage(GAME_CONFIG.SUBMERGE_BASE_COST);
+                return;
+            }
+
+            // 檢查是否撈到氣噗噗河豚
+            const hasHazard = caughtFishes.some(f => f.config.isHazard);
+            if (hasHazard) {
+                const hazardFish = caughtFishes.find(f => f.config.isHazard);
+                if (pixiVFX) {
+                    pixiVFX.spawnFloatingText(this.netPos.x, this.netPos.y - 35, '哎呀！河豚刺破紙網！', '#80ed99', 22);
+                }
+                if (hazardFish) {
+                    hazardFish.scareFrom(this.netPos.x, this.netPos.y);
+                }
+                this.applyDurabilityDamage(100);
+                return;
+            }
+
+            // 計算總重量損耗與得分
+            let totalWeight = GAME_CONFIG.SUBMERGE_BASE_COST;
+            let rawScore = 0;
+            let hasRare = false;
+
+            caughtFishes.forEach(fish => {
+                totalWeight += fish.config.weight;
+                rawScore += fish.config.score;
+                if (fish.config.id === 'gold' || fish.config.id === 'black') {
+                    hasRare = true;
+                }
+            });
+
+            // 若重量直接壓破紙網，魚會掉回池中
+            if (this.durability - totalWeight <= 0) {
+                caughtFishes.forEach(f => f.scareFrom(this.netPos.x, this.netPos.y));
+                this.applyDurabilityDamage(totalWeight);
+                return;
+            }
+
+            // 成功撈起！計算連擊與多條加成
+            this.combo += 1;
+            const multiBonus = caughtFishes.length > 1 ? 1.5 : 1.0;
+            const comboBonus = 1 + Math.min(this.combo - 1, 5) * 0.15;
+            const gainedScore = Math.round(rawScore * multiBonus * comboBonus);
+
+            this.score += gainedScore;
+            this.totalCaught += caughtFishes.length;
+            HUD.saveHighScore(this.score);
+
+            soundManager.playCatch(this.combo, hasRare);
+
+            if (pixiVFX) {
+                if (hasRare || caughtFishes.length > 1) {
+                    pixiVFX.spawnGoldenBurst(this.netPos.x, this.netPos.y);
+                }
+                const label = caughtFishes.length > 1
+                    ? `一網打盡！+${gainedScore}`
+                    : (this.combo > 1 ? `${this.combo}連擊！+${gainedScore}` : `+${gainedScore}`);
+                pixiVFX.spawnFloatingText(
+                    this.netPos.x,
+                    this.netPos.y - 28,
+                    label,
+                    hasRare ? '#ffd166' : '#fff8e7',
+                    caughtFishes.length > 1 ? 26 : 22
+                );
+            }
+
+            // 播放魚飛進水盆動畫並補充新魚
+            caughtFishes.forEach(fish => {
+                fish.playCatchAnimation(() => {
+                    const idx = this.fishes.indexOf(fish);
+                    if (idx !== -1) this.fishes.splice(idx, 1);
+                    this.spawnFish();
+                });
+            });
+
+            // 檢查是否升級關卡
+            const newLevel = Math.floor(this.score / GAME_CONFIG.LEVEL_UP_SCORE) + 1;
+            if (newLevel > this.level) {
+                this.level = newLevel;
+                soundManager.playLevelUp();
+                if (pixiVFX) {
+                    pixiVFX.spawnGoldenBurst(GAME_CONFIG.WIDTH / 2, GAME_CONFIG.HEIGHT / 2);
+                    pixiVFX.spawnFloatingText(GAME_CONFIG.WIDTH / 2, 160, `🎉 升級 LV.${this.level}！`, '#ffd166', 32);
+                }
+                if (this.fishes.length < 18) {
+                    this.spawnFish();
+                }
+            }
+
+            this.applyDurabilityDamage(totalWeight);
+        }
+
+        // 扣除紙網耐久度並切換對應破損外觀
+        applyDurabilityDamage(amount) {
+            if (this.isNetBrokenAnim || this.isGameOver) return;
+            this.durability = Math.max(0, this.durability - amount);
+
+            if (this.durability <= 0) {
+                this.netSprite.setTexture('net_broken');
+                this.handleNetBroken();
+            } else if (this.durability <= 45) {
+                this.netSprite.setTexture('net_damaged');
+            } else {
+                this.netSprite.setTexture('net_intact');
+            }
+
+            HUD.update(this.score, this.level, this.netsLeft, this.durability);
+        }
+
+        // 紙網破損處理：扣除生命值、切換新紙網或進入 Game Over
+        handleNetBroken() {
+            this.isNetBrokenAnim = true;
+            this.isSubmerged = false;
+            this.netSprite.setDepth(12);
+            this.netSprite.setAlpha(1);
+            this.netsLeft -= 1;
+            this.combo = 0;
+
+            soundManager.playBreak();
+            this.cameras.main.shake(180, 0.01);
+            if (pixiVFX) {
+                pixiVFX.spawnPaperTear(this.netPos.x, this.netPos.y);
+                pixiVFX.spawnFloatingText(this.netPos.x, this.netPos.y - 10, '紙網破掉了！', '#ff4d6d', 24);
+            }
+
+            HUD.update(this.score, this.level, this.netsLeft, 0);
+
+            if (this.netsLeft <= 0) {
+                this.isGameOver = true;
+                this.time.delayedCall(900, () => {
+                    soundManager.playGameOver();
+                    this.scene.start('GameOverScene', {
+                        score: this.score,
+                        caught: this.totalCaught,
+                        level: this.level
+                    });
+                });
+            } else {
+                // 0.85 秒後更換一支全新紙網
+                this.time.delayedCall(850, () => {
+                    this.durability = 100;
+                    this.isNetBrokenAnim = false;
+                    this.netSprite.setTexture('net_intact');
+                    this.netSprite.clearTint();
+                    if (pixiVFX) {
+                        pixiVFX.spawnFloatingText(this.netPos.x, this.netPos.y - 35, '更換新紙網！', '#95d5b2', 20);
+                    }
+                    HUD.update(this.score, this.level, this.netsLeft, this.durability);
+                });
+            }
+        }
+
+        update(time, delta) {
+            if (this.isGameOver) return;
+            const dt = delta / 1000;
+
+            // 支援鍵盤方向鍵 / WASD 移動紙網
+            const keySpeed = 320;
+            if (this.cursors.left.isDown || this.wasd.A.isDown) this.netPos.x -= keySpeed * dt;
+            if (this.cursors.right.isDown || this.wasd.D.isDown) this.netPos.x += keySpeed * dt;
+            if (this.cursors.up.isDown || this.wasd.W.isDown) this.netPos.y -= keySpeed * dt;
+            if (this.cursors.down.isDown || this.wasd.S.isDown) this.netPos.y += keySpeed * dt;
+
+            this.netPos.x = Phaser.Math.Clamp(this.netPos.x, 40, GAME_CONFIG.WIDTH - 40);
+            this.netPos.y = Phaser.Math.Clamp(this.netPos.y, 50, GAME_CONFIG.HEIGHT - 50);
+
+            // 計算紙網移動速度 (判斷水中是否拖曳過快)
+            const distMoved = Phaser.Math.Distance.Between(
+                this.prevNetPos.x, this.prevNetPos.y,
+                this.netPos.x, this.netPos.y
+            );
+            const moveSpeed = dt > 0 ? distMoved / dt : 0;
+
+            if (this.isSubmerged && !this.isNetBrokenAnim) {
+                this.rippleCooldown -= delta;
+                if (moveSpeed > 70 && this.rippleCooldown <= 0) {
+                    if (pixiVFX) pixiVFX.spawnRipple(this.netPos.x, this.netPos.y, 34, 0x90e0ef);
+                    this.rippleCooldown = 140;
+                }
+
+                // 若水中移動過快，造成額外紙網磨損並嚇跑金魚
+                if (moveSpeed > GAME_CONFIG.FAST_MOVE_THRESHOLD) {
+                    this.applyDurabilityDamage(GAME_CONFIG.FAST_MOVE_DRAIN * dt);
+                    this.fishes.forEach(f => f.scareFrom(this.netPos.x, this.netPos.y));
+                }
+            }
+
+            this.prevNetPos.x = this.netPos.x;
+            this.prevNetPos.y = this.netPos.y;
+
+            // 同步紙網與隨身耐久條位置
+            this.netSprite.x = this.netPos.x;
+            this.netSprite.y = this.netPos.y + (this.isSubmerged ? 5 : 0);
+            this.netShadow.x = this.netPos.x + 10;
+            this.netShadow.y = this.netPos.y + 18;
+
+            this.miniBarBg.x = this.netPos.x;
+            this.miniBarBg.y = this.netPos.y - 54;
+            const ratio = Math.max(0, this.durability / 100);
+            this.miniBarFill.width = 54 * ratio;
+            this.miniBarFill.x = this.netPos.x - 27 + (54 * ratio) / 2;
+            this.miniBarFill.y = this.netPos.y - 54;
+            this.miniBarFill.fillColor = ratio > 0.5 ? 0x52b788 : (ratio > 0.25 ? 0xffd166 : 0xe63946);
+
+            // 更新所有金魚 AI 與動畫
+            for (const fish of this.fishes) {
+                fish.update(delta);
+            }
+        }
+    }
+
+    // --- 7.4 GameOverScene：結算與重新開始畫面 ---
+    class GameOverScene extends Phaser.Scene {
+        constructor() {
+            super({ key: 'GameOverScene' });
+        }
+
+        init(data) {
+            this.finalScore = data.score || 0;
+            this.finalCaught = data.caught || 0;
+            this.finalLevel = data.level || 1;
+        }
+
+        create() {
+            drawNightMarketPond(this);
+            const highScore = HUD.saveHighScore(this.finalScore);
+            HUD.update(this.finalScore, this.finalLevel, 0, 0);
+
+            const panel = this.add.rectangle(400, 300, 520, 360, 0x181029, 0.92).setDepth(20);
+            panel.setStrokeStyle(5, 0xe63946);
+
+            this.add.text(400, 175, '紙網全破！遊戲結束', {
+                fontFamily: 'DotGothic16, Microsoft JhengHei',
+                fontSize: '40px',
+                color: '#ff4d6d',
+                stroke: '#120917',
+                strokeThickness: 6
+            }).setOrigin(0.5).setDepth(21);
+
+            const isNewRecord = this.finalScore > 0 && this.finalScore >= highScore;
+            const recordLabel = isNewRecord ? '🏆 刷新最高紀錄！' : `歷史最高分：${highScore}`;
+
+            this.add.text(400, 265,
+                `本次總分：${this.finalScore} 分\n撈獲金魚：${this.finalCaught} 條 (LV.${this.finalLevel})\n${recordLabel}`,
+                {
+                    fontFamily: 'DotGothic16, Microsoft JhengHei',
+                    fontSize: '23px',
+                    color: '#fff8e7',
+                    align: 'center',
+                    lineSpacing: 12
+                }
+            ).setOrigin(0.5).setDepth(21);
+
+            // 再玩一次按鈕
+            const btnBg = this.add.rectangle(400, 395, 240, 62, 0x40916c)
+                .setStrokeStyle(4, 0xb7e4c7)
+                .setDepth(21)
+                .setInteractive({ useHandCursor: true });
+
+            this.add.text(400, 395, '↻ 再撈一局', {
+                fontFamily: 'DotGothic16, Microsoft JhengHei',
+                fontSize: '26px',
+                color: '#fff8e7'
+            }).setOrigin(0.5).setDepth(22);
+
+            btnBg.on('pointerover', () => btnBg.setFillStyle(0x52b788));
+            btnBg.on('pointerout', () => btnBg.setFillStyle(0x40916c));
+            btnBg.on('pointerdown', () => {
+                soundManager.playClick();
+                if (pixiVFX) pixiVFX.clearEffects();
+                this.scene.start('GameScene');
+            });
+        }
+    }
+
+    /* =========================================================================
+       8. 啟動遊戲引擎與外部 UI 控制綁定 (於 window.onload 後執行)
+       ========================================================================= */
+    let phaserGame = null;
+    let isPaused = false;
+
+    function togglePauseGame() {
+        if (!phaserGame) return;
+        const gameScene = phaserGame.scene.getScene('GameScene');
+        if (!gameScene || !phaserGame.scene.isActive('GameScene') && !phaserGame.scene.isPaused('GameScene')) {
+            return;
+        }
+
+        const overlay = document.getElementById('pause-overlay');
+        const pauseBtn = document.getElementById('btn-pause');
+
+        if (!isPaused) {
+            isPaused = true;
+            phaserGame.scene.pause('GameScene');
+            if (pixiVFX) pixiVFX.setPaused(true);
+            overlay.classList.add('active');
+            pauseBtn.textContent = '▶ 繼續 (P)';
+        } else {
+            isPaused = false;
+            phaserGame.scene.resume('GameScene');
+            if (pixiVFX) pixiVFX.setPaused(false);
+            overlay.classList.remove('active');
+            pauseBtn.textContent = '⏸ 暫停 (P)';
+        }
+        soundManager.playClick();
+    }
+
+    function restartGame() {
+        if (!phaserGame) return;
+        soundManager.init();
+        soundManager.playClick();
+
+        // 解除暫停狀態
+        isPaused = false;
+        document.getElementById('pause-overlay').classList.remove('active');
+        document.getElementById('btn-pause').textContent = '⏸ 暫停 (P)';
+        if (pixiVFX) {
+            pixiVFX.setPaused(false);
+            pixiVFX.clearEffects();
+        }
+
+        // 停止其他場景並重啟 GameScene
+        phaserGame.scene.stop('MenuScene');
+        phaserGame.scene.stop('GameOverScene');
+        phaserGame.scene.stop('GameScene');
+        phaserGame.scene.start('GameScene');
+    }
+
+    window.onload = function () {
+        // 1. 初始化 PixiJS 特效層
+        pixiVFX = new PixiVFXLayer('pixi-vfx-layer');
+
+        // 2. 初始化 Phaser 3 遊戲核心
+        const phaserConfig = {
+            type: Phaser.AUTO,
+            parent: 'phaser-layer',
+            width: GAME_CONFIG.WIDTH,
+            height: GAME_CONFIG.HEIGHT,
+            pixelArt: true,
+            roundPixels: true,
+            backgroundColor: '#165e7a',
+            scale: {
+                mode: Phaser.Scale.FIT,
+                autoCenter: Phaser.Scale.CENTER_BOTH
+            },
+            scene: [BootScene, MenuScene, GameScene, GameOverScene]
+        };
+
+        phaserGame = new Phaser.Game(phaserConfig);
+
+        // 3. 綁定外部控制按鈕事件
+        document.getElementById('btn-pause').addEventListener('click', togglePauseGame);
+        document.getElementById('btn-resume').addEventListener('click', togglePauseGame);
+        document.getElementById('btn-restart').addEventListener('click', restartGame);
+        document.getElementById('btn-pause-restart').addEventListener('click', restartGame);
+
+        document.getElementById('btn-sound').addEventListener('click', async (e) => {
+            await soundManager.init();
+            const on = soundManager.toggle();
+            e.currentTarget.textContent = on ? '🔊 音效：開' : '🔇 音效：關';
+            if (on) soundManager.playClick();
+        });
+
+        // 支援鍵盤 P 或 ESC 暫停
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+                togglePauseGame();
+            }
+        });
+    };
+    </script>
+</body>
+</html>
